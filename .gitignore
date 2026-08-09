@@ -1,0 +1,6 @@
+/babanuki/*
+/othello/*
+
+!/babanuki/main.cpp
+!/babanuki/Makefile
+!/othello/main.cpp
