@@ -1,0 +1,41 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "cppdbg",
+            "request": "launch",
+            "name": "Run Babanuki",
+            "program": "${workspaceFolder}/babanuki/babanuki_game",
+            "args": [],
+            "stopAtEntry": false,
+            "cwd": "${workspaceFolder}/babanuki",
+            "environment": [],
+            "console": "internalConsole",
+            "MIMode": "lldb",
+            // "preLaunchTask": "build babanuki"
+            "preLaunchTask": "C/C++: gcc-11 アクティブなファイルのビルド"
+        },
+        {
+            "name": "Run Othello",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/othello/main",
+            "args": [],
+            "stopAtEntry": false,
+            "cwd": "${workspaceFolder}/othello",
+            "environment": [
+                {
+                    "name": "LANG",
+                    "value": "ja_JP.UTF-8"
+                },
+                {
+                    "name": "LC_ALL",
+                    "value": "ja_JP.UTF-8"
+                }
+            ],
+            "MIMode": "lldb",
+            "externalConsole": true,
+            "preLaunchTask": "build othello"
+        }
+    ]
+}
