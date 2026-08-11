@@ -1,276 +1,406 @@
+/* ジジ抜き・ババ抜き */
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <time.h>
-#ifdef _WIN32
 #include <windows.h>
-#endif
+#include <conio.h>
 
-typedef struct {
-    int rank; /* 0-12: A-K, 13: Joker */
-    int suit; /* 0-3 for suits, 4 for Joker */
-} Card;
+#define KEY_UP 72
+#define KEY_DOWN 80
+#define KEY_ENTER 13
 
-typedef struct {
-    const char *title;
-    const char *rule;
-    const char *user;
-    const char *cpu;
-    const char *result;
-    const char *card;
-    const char *index;
-    const char *suit_red;
-    const char *suit_black;
-    const char *reset;
-} Colors;
+int main(void)
+{
+    int gamemode;
+    int selected = 0;
+    int key;
 
-static int enable_vt_mode(void) {
-#ifdef _WIN32
-    HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
-    if (hOut == INVALID_HANDLE_VALUE) {
-        return 0;
-    }
-    DWORD dwMode = 0;
-    if (!GetConsoleMode(hOut, &dwMode)) {
-        return 0;
-    }
-    dwMode |= ENABLE_VIRTUAL_TERMINAL_PROCESSING;
-    if (!SetConsoleMode(hOut, dwMode)) {
-        return 0;
-    }
-#endif
-    return 1;
-}
+    system("cls");
 
-static Colors init_colors(void) {
-    Colors c = {"", "", "", "", "", "", "", "", "", ""};
-    if (enable_vt_mode()) {
-        c.title = "\x1b[36;1m";   /* bright cyan */
-        c.rule = "\x1b[35;1m";    /* bright magenta */
-        c.user = "\x1b[32;1m";    /* bright green */
-        c.cpu = "\x1b[33;1m";     /* bright yellow */
-        c.result = "\x1b[34;1m";  /* bright blue */
-        c.card = "\x1b[36m";      /* cyan */
-        c.index = "\x1b[37;1m";   /* bright white */
-        c.suit_red = "\x1b[31;1m";
-        c.suit_black = "\x1b[37m";
-        c.reset = "\x1b[0m";
-    }
-    return c;
-}
+    /* 開始時のメニュー */
+    printf("~~（お手製）　ババ抜き・ジジ抜き　ゲームへようこそ ~~\n\n");
+    Sleep(1000);
+    printf("どちらを遊ぶか選択してください！\n\n");
+    Sleep(500);
+    printf(">> ババ抜き\n");
+    printf("   ジジ抜き\n");
+    printf("\n矢印キー: 選択\nEnter: 決定\n");
 
-static const char *rank_label(int rank) {
-    static const char *labels[] = {"A", "2", "3", "4", "5", "6", "7",
-                                   "8", "9", "10", "J", "Q", "K", "Joker"};
-    return labels[rank];
-}
-
-static const char *suit_name(int suit) {
-    switch (suit) {
-    case 0:
-        return "ハート";
-    case 1:
-        return "ダイヤ";
-    case 2:
-        return "クラブ";
-    case 3:
-        return "スペード";
-    default:
-        return "";
-    }
-}
-
-static void print_card(Card card) {
-    if (card.rank == 13) {
-        printf("Joker");
-    } else {
-        printf("%s(%s)", rank_label(card.rank), suit_name(card.suit));
-    }
-}
-
-static void print_divider(const Colors *c, const char *title, const char *color) {
-    printf("\n%s========== %s ==========%s\n", color, title, c->reset);
-}
-
-static void shuffle(Card *deck, int size) {
-    for (int i = size - 1; i > 0; --i) {
-        int j = rand() % (i + 1);
-        Card tmp = deck[i];
-        deck[i] = deck[j];
-        deck[j] = tmp;
-    }
-}
-
-static void remove_pairs(Card *hand, int *count, int verbose) {
-    int freq[13] = {0};
-    for (int i = 0; i < *count; ++i) {
-        if (hand[i].rank <= 12) {
-            freq[hand[i].rank]++;
-        }
-    }
-
-    Card new_hand[53];
-    int kept[13] = {0};
-    int new_count = 0;
-    int removed = 0;
-
-    for (int i = 0; i < *count; ++i) {
-        if (hand[i].rank == 13) {
-            new_hand[new_count++] = hand[i];
-            continue;
-        }
-        int rank = hand[i].rank;
-        int keep_limit = freq[rank] % 2; /* keep 1 if odd */
-        if (kept[rank] < keep_limit) {
-            new_hand[new_count++] = hand[i];
-            kept[rank]++;
-        } else {
-            removed++;
-        }
-    }
-
-    if (verbose && removed > 0) {
-        printf("%d枚のペアを捨てました。\n", removed);
-    }
-
-    for (int i = 0; i < new_count; ++i) {
-        hand[i] = new_hand[i];
-    }
-    *count = new_count;
-}
-
-static void deal(Card *deck, Card *player, int *p_count, Card *cpu, int *c_count) {
-    *p_count = 0;
-    *c_count = 0;
-    for (int i = 0; i < 53; ++i) {
-        if (i % 2 == 0) {
-            player[(*p_count)++] = deck[i];
-        } else {
-            cpu[(*c_count)++] = deck[i];
-        }
-    }
-}
-
-static void print_hand_pretty(const Card *hand, int count, const Colors *colors) {
-    for (int i = 0; i < count; ++i) {
-        const char *rank = (hand[i].rank == 13) ? "JK" : rank_label(hand[i].rank);
-        const char *suit = (hand[i].rank == 13) ? " " : suit_name(hand[i].suit);
-        const char *suit_col =
-            (hand[i].suit == 0 || hand[i].suit == 1) ? colors->suit_red : colors->suit_black;
-        char rank_buf[4];
-        snprintf(rank_buf, sizeof(rank_buf), "%-2s", rank);
-
-        printf("%s[%02d]%s", colors->index, i + 1, colors->reset);
-        printf("%s<%s%2s%s:%s%s%s>%s  ",
-               colors->card,
-               colors->card, rank_buf, colors->reset,
-               suit_col, suit, colors->card,
-               colors->reset);
-    }
-    printf("\n\n");
-}
-
-static int read_index(int max) {
-    int choice = 0;
     while (1) {
-        printf("1〜%d の番号を選んでください: ", max);
-        if (scanf("%d", &choice) != 1) {
-            /* 入力が数字でない場合の掃除 */
-            int ch;
-            while ((ch = getchar()) != '\n' && ch != EOF) {
+        key = _getch();
+
+        if (key == 0 || key == 0xE0) {
+            key = _getch();
+
+            if (key == KEY_UP) {
+                selected = 0;
+
+                system("cls");
+
+                printf("~~（お手製）　ババ抜き・ジジ抜き　ゲームへようこそ ~~\n\nどちらを遊ぶか選択してください！\n\n");
+                printf(">> ババ抜き\n");
+                printf("   ジジ抜き\n");
+                printf("\n矢印キー: 選択\nEnter: 決定\n");
+            } else if (key == KEY_DOWN) {
+                selected = 1;
+
+                system("cls");
+
+                printf("~~（お手製）　ババ抜き・ジジ抜き　ゲームへようこそ ~~\n\nどちらを遊ぶか選択してください！\n\n");
+                printf("   ババ抜き\n");
+                printf(">> ジジ抜き\n");
+                printf("\n矢印キー: 選択\nEnter: 決定\n");
             }
-            printf("数字を入力してください。\n");
-            continue;
-        }
-        if (choice >= 1 && choice <= max) {
+        } else if (key == KEY_ENTER) {
+            gamemode = selected;
+
             break;
         }
-        printf("範囲外です。やり直してください。\n");
     }
-    return choice - 1; /* 0-based */
-}
 
-static Card take_card(Card *hand, int *count, int index) {
-    Card picked = hand[index];
-    for (int i = index; i < *count - 1; ++i) {
-        hand[i] = hand[i + 1];
-    }
-    (*count)--;
-    return picked;
-}
+    int i, j, k;
+    int cards[13][4], joker;
+    int player_count, cpu_count;
+    int removed_card, removed_suit;
 
-int main(void) {
-    Card deck[53];
-    Card player[53];
-    Card cpu[53];
-    int p_count = 0;
-    int c_count = 0;
-    Colors colors = init_colors();
+    system("cls");
 
-    srand((unsigned int)time(NULL));
+    srand((unsigned)time(NULL));
 
-    /* デッキ作成 (52枚 + Joker) */
-    int idx = 0;
-    for (int suit = 0; suit < 4; ++suit) {
-        for (int rank = 0; rank < 13; ++rank) {
-            deck[idx].rank = rank;
-            deck[idx].suit = suit;
-            idx++;
+    /* 0: 捨て札, 1: 自分, 2: CPU */
+    for (i = 0; i < 13; i++) {
+        for (j = 0; j < 4; j++) {
+            cards[i][j] = 0;
         }
     }
-    deck[idx].rank = 13; /* Joker */
-    deck[idx].suit = 4;
 
-    print_divider(&colors, "ルール", colors.rule);
-    printf("%s- Jokerを最後まで持っていた側が負け%s\n", colors.rule, colors.reset);
-    printf("%s- 同じ数字2枚はすぐに捨てる (スートは無視)%s\n", colors.rule, colors.reset);
-    printf("%s- プレイヤーとCPUが交互に1枚引き合う%s\n", colors.rule, colors.reset);
+    /* カードを配る */
+    for (i = 0; i < 13; i++) {
+        for (j = 0; j < 4; j++) {
+            if (rand() % 2 == 0) {
+                cards[i][j] = 1;
+            } else {
+                cards[i][j] = 2;
+            }
+        }
+    }
 
-    shuffle(deck, 53);
-    deal(deck, player, &p_count, cpu, &c_count);
+    if (gamemode == 0) {
+        /* ババ抜き */
+        printf("ババ抜きを開始します！\n\n");
 
-    print_divider(&colors, "準備中", colors.title);
-    printf("%sペアを捨てています...%s\n", colors.title, colors.reset);
-    remove_pairs(player, &p_count, 0);
-    remove_pairs(cpu, &c_count, 0);
+        joker = (rand() % 2 == 0) ? 1 : 2;
 
-    print_divider(&colors, "ゲーム開始", colors.title);
+        Sleep(1000);
 
-    while (p_count > 0 && c_count > 0) {
-        print_divider(&colors, "あなたの番", colors.user);
-        printf("%sあなたの手札 (%d枚):%s\n", colors.user, p_count, colors.reset);
-        print_hand_pretty(player, p_count, &colors);
-        printf("相手の手札は %d 枚です。\n", c_count);
+        if (joker == 1) {
+            printf("あなたにジョーカーが配られました！\n\n");
+        } else {
+            printf("CPUにジョーカーが配られました！\n\n");
+        }
 
-        printf("あなたの番です。相手のカードから1枚引きます。\n");
-        int player_choice = read_index(c_count);
-        Card drawn = take_card(cpu, &c_count, player_choice);
-        printf("引いたカード: ");
-        print_card(drawn);
-        printf("\n");
+        /* ジジ抜き用 */
+        removed_card = -1;
+        removed_suit = -1;
 
-        player[p_count++] = drawn;
-        remove_pairs(player, &p_count, 1);
+        Sleep(500);
 
-        if (p_count == 0 || c_count == 0) {
+        printf("Enterキーを押して続ける...");
+        while (_getch() != KEY_ENTER);
+    } else { /* ジジ抜き */
+        printf("ジジ抜きを開始します！\n\n");
+
+        /* ジジ決め */
+        removed_card = rand() % 13;
+        removed_suit = rand() % 4;
+        cards[removed_card][removed_suit] = 0;
+        joker = 0;
+
+        printf("ジジが決まりました...\n");
+        Sleep(1000);
+    }
+
+    /* ペア消し */
+    system("cls");
+    printf("最初の手札からペアを消します...\n\n");
+    Sleep(1000);
+
+    for (i = 0; i < 13; i++) {
+        int player_pair = 0, cpu_pair = 0;
+
+        /* 自分 */
+        for (j = 0; j < 4; j++) {
+            if (cards[i][j] == 1) player_pair++;
+        }
+        if (player_pair >= 2) {
+            int removed = 0;
+            for (j = 0; j < 4; j++) {
+                if (cards[i][j] == 1 && removed < 2) {
+                    cards[i][j] = 0;
+                    removed++;
+                }
+            }
+        }
+
+        /* CPU */
+        for (j = 0; j < 4; j++) {
+            if (cards[i][j] == 2) cpu_pair++;
+        }
+        if (cpu_pair >= 2) {
+            int removed = 0;
+            for (j = 0; j < 4; j++) {
+                if (cards[i][j] == 2 && removed < 2) {
+                    cards[i][j] = 0;
+                    removed++;
+                }
+            }
+        }
+    }
+
+    printf("ペアを消しました！\n\n");
+    Sleep(1000);
+
+    /* 本番 */
+    int turn = 1;
+
+    while (1) {
+        /* ターンのカウント */
+        player_count = 0;
+        cpu_count = 0;
+        for (i = 0; i < 13; i++) {
+            for (j = 0; j < 4; j++) {
+                if (cards[i][j] == 1) player_count++;
+                if (cards[i][j] == 2) cpu_count++;
+            }
+        }
+
+        if (gamemode == 0 && joker == 1) player_count++;
+        if (gamemode == 0 && joker == 2) cpu_count++;
+
+        /* 勝敗 */
+        if (player_count == 0 && joker != 1) {
+            system("cls");
+            printf("========================================\n");
+            printf("   あなたの勝ちです！\n");
+            printf("========================================\n");
+
+            if (gamemode == 1) {
+                printf("\n除外されていたカードは...\n");
+                char* suit;
+                if (removed_suit == 0) suit = "Spade";
+                else if (removed_suit == 1) suit = "Heart";
+                else if (removed_suit == 2) suit = "Diamond";
+                else suit = "Club";
+
+                if (removed_card == 0) printf("%s の A でした！\n", suit);
+                else if (removed_card < 10) printf("%s の %d でした！\n", suit, removed_card + 1);
+                else if (removed_card == 10) printf("%s の Jack でした！\n", suit);
+                else if (removed_card == 11) printf("%s の Queen でした！\n", suit);
+                else if (removed_card == 12) printf("%s の King でした！\n", suit);
+            }
+
+            break;
+        }
+        if (cpu_count == 0 && joker != 2) {
+            system("cls");
+            printf("========================================\n");
+            printf("   CPUの勝ちです！\n");
+            printf("========================================\n");
+
+            /* ジジを表示 */
+            if (gamemode == 1) {
+                printf("\n除外されていたカードは...\n");
+                char* suit;
+                if (removed_suit == 0) suit = "Spade";
+                else if (removed_suit == 1) suit = "Heart";
+                else if (removed_suit == 2) suit = "Diamond";
+                else suit = "Club";
+
+                if (removed_card == 0) printf("%s の A でした！\n", suit);
+                else if (removed_card < 10) printf("%s の %d でした！\n", suit, removed_card + 1);
+                else if (removed_card == 10) printf("%s の Jack でした！\n", suit);
+                else if (removed_card == 11) printf("%s の Queen でした！\n", suit);
+                else if (removed_card == 12) printf("%s の King でした！\n", suit);
+            }
+
             break;
         }
 
-        print_divider(&colors, "相手の番", colors.cpu);
-        printf("%s相手があなたの手札から1枚引きます。%s\n", colors.cpu, colors.reset);
-        int cpu_choice = rand() % p_count;
-        Card stolen = take_card(player, &p_count, cpu_choice);
-        cpu[c_count++] = stolen;
-        printf("相手がカードを引きました。\n");
-        remove_pairs(cpu, &c_count, 0);
+        /* プレイ画面 */
+        system("cls");
+        printf("========================================\n");
+        printf("  あなたの手札: %d枚  |  CPUの手札: %d枚\n", player_count, cpu_count);
+        printf("========================================\n\n");
+
+        /* 自分 */
+        printf("【あなたの手札】\n");
+        for (i = 0; i < 13; i++) {
+            for (j = 0; j < 4; j++) {
+                if (cards[i][j] == 1) {
+                    char* suit;
+                    if (j == 0) suit = "スペード";
+                    else if (j == 1) suit = "ハート";
+                    else if (j == 2) suit = "ダイヤ";
+                    else suit = "クラブ";
+
+                    if (i == 0) printf("%s-A(1)  ", suit);
+                    else if (i < 10) printf("%s-%d  ", suit, i + 1);
+                    else if (i == 10) printf("%s-Jack  ", suit);
+                    else if (i == 11) printf("%s-Queen  ", suit);
+                    else if (i == 12) printf("%s-King  ", suit);
+                }
+            }
+        }
+
+        if (gamemode == 0 && joker == 1) {
+            printf("Joker");
+        }
+
+        printf("\n\n");
+
+        /* カード選択 */
+        if (turn == 1) {
+            printf("--- あなたのターン ---\n");
+            printf("CPUの手札からカードを1枚引きます...\n\n");
+            int choice;
+            printf("1から%dまでの数字を入力してカードを選んでください: ", cpu_count);
+            scanf("%d", &choice);
+
+            while (choice < 1 || choice > cpu_count) {
+                printf("無効な入力です。1から%dまでの数字を入力してください: ", cpu_count);
+                scanf("%d", &choice);
+            }
+            int drawn = 0;
+            int target = choice - 1;
+
+            /* ジョーカー */
+            if (gamemode == 0 && joker == 2 && target == cpu_count - 1) {
+                printf("\n\nジョーカーを引きました！\n\n");
+                joker = 1;
+                drawn = 1;
+            }
+
+            /* 普通の */
+            if (!drawn && cpu_count > 0) {
+                int count = 0;
+                for (i = 0; i < 13 && !drawn; i++) {
+                    for (j = 0; j < 4 && !drawn; j++) {
+                        if (cards[i][j] == 2) {
+                            if (count == target) {
+                                cards[i][j] = 1;
+
+                                /* 引いたカード表示 */
+                                char* suit;
+                                if (j == 0) suit = "Spade";
+                                else if (j == 1) suit = "Heart";
+                                else if (j == 2) suit = "Diamond";
+                                else suit = "Club";
+
+                                printf("\n\n");
+                                if (i == 0) printf("%s の A を引きました！\n", suit);
+                                else if (i < 10) printf("%s の %d を引きました！\n", suit, i + 1);
+                                else if (i == 10) printf("%s の Jack を引きました！\n", suit);
+                                else if (i == 11) printf("%s の Queen を引きました！\n", suit);
+                                else if (i == 12) printf("%s の King を引きました！\n", suit);
+
+                                /* ペアチェック */
+                                int pair_count = 0;
+                                for (k = 0; k < 4; k++) {
+                                    if (cards[i][k] == 1) pair_count++;
+                                }
+
+                                if (pair_count >= 2) {
+                                    printf("ペアができました！捨てます。\n\n");
+                                    int removed = 0;
+                                    for (k = 0; k < 4; k++) {
+                                        if (cards[i][k] == 1 && removed < 2) {
+                                            cards[i][k] = 0;
+                                            removed++;
+                                        }
+                                    }
+                                    Sleep(1500);
+                                } else {
+                                    printf("\n");
+                                    printf("Enterキーを押して続ける...");
+                                    while (_getch() != KEY_ENTER);
+                                }
+
+                                drawn = 1;
+                            }
+                            count++;
+                        }
+                    }
+                }
+            }
+
+            turn = 2;
+
+        } else {
+            /* CPUターン */
+            printf("--- CPUのターン ---\n");
+            printf("CPUがあなたの手札からカードを引きます...\n\n");
+            printf("Enterキーを押して続ける...");
+            while (_getch() != KEY_ENTER);
+
+            /* プレイヤーの手札からランダムに1枚引く */
+            int drawn = 0;
+
+            /* まずジョーカーチェック */
+            if (gamemode == 0 && joker == 1 && player_count > 0 && rand() % (player_count) == 0) {
+                printf("\n\nCPUがジョーカーを引きました！\n\n");
+                joker = 2;
+                drawn = 1;
+            }
+
+            /* 通常カードを引く */
+            if (!drawn && player_count > 0) {
+                int target = rand() % player_count;
+                int count = 0;
+                for (i = 0; i < 13 && !drawn; i++) {
+                    for (j = 0; j < 4 && !drawn; j++) {
+                        if (cards[i][j] == 1) {
+                            if (count == target) {
+                                cards[i][j] = 2;
+
+                                printf("\n\nCPUがカードを引きました。\n");
+
+                                /* ペアチェック */
+                                int pair_count = 0;
+                                for (k = 0; k < 4; k++) {
+                                    if (cards[i][k] == 2) pair_count++;
+                                }
+
+                                if (pair_count >= 2) {
+                                    printf("CPUがペアを捨てました。\n\n");
+                                    int removed = 0;
+                                    for (k = 0; k < 4; k++) {
+                                        if (cards[i][k] == 2 && removed < 2) {
+                                            cards[i][k] = 0;
+                                            removed++;
+                                        }
+                                    }
+                                    Sleep(1500);
+                                } else {
+                                    printf("\n");
+                                    printf("Enterキーを押して続ける...");
+                                    while (_getch() != KEY_ENTER);
+                                }
+
+                                drawn = 1;
+                            }
+                            count++;
+                        }
+                    }
+                }
+            }
+
+            turn = 1;
+        }
     }
 
-    print_divider(&colors, "結果", colors.result);
-    if (p_count == 0) {
-        printf("%sあなたの勝ちです！%s\n", colors.user, colors.reset);
-    } else {
-        printf("%s相手の勝ちです。ババをつかまされました。%s\n", colors.cpu, colors.reset);
-    }
+    printf("\nゲーム終了！\n");
+    printf("Enterキーを押して終了...");
+    while (_getch() != KEY_ENTER);
 
     return 0;
 }
